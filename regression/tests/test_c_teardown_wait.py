@@ -2,6 +2,6 @@
 import time
 
 
-def test_waits_during_teardown(session_resource, waits_in_teardown):
+def test_waits_during_teardown(session_resource, waits_in_teardown, orders_db):
     time.sleep(0.3)
     assert True

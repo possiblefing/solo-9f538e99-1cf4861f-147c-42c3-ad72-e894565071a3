@@ -1,17 +1,23 @@
 """pytest 插件：续跑服务的子进程侧协议。
 
 职责：
-1. 注册 ``--round-dir`` / ``--process-seq`` / ``--only`` 选项；
+1. 注册 ``--round-dir`` / ``--process-seq`` / ``--only`` / ``--capfd`` 选项；
 2. ``--only`` 白名单外的用例在收集阶段直接 deselected，实现“只补跑
    尚无最终结果的用例”；
 3. 每条用例必须等 **setup/call/teardown 三阶段全部结束** 才写最终结果，
    清理阶段报错（包括 fixture finalizer 抛错）记为该用例 failed；
-4. 清理开始时落 teardown 事件，供 API 查询“是否已到清理阶段”。
+4. 清理开始时落 teardown 事件，供 API 查询“是否已到清理阶段”；
+5. 订单库迁移回归：每次进程结束时（三项清理都已结束）把本次独占 SQLite
+   库的真实改动（表结构 + 样例订单行）写入 ``db-after-<seq>.json``，
+   证明用例确实改表并提交了订单更新；子进程直接连该库。
+
+样例库路径来自环境变量 ``RERUN_ROUND_CONFIG`` 指向的轮次运行配置。
 """
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +43,89 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=[],
         help="只执行给定 node id（可重复传入，也可逗号分隔多个）",
     )
+    group.addoption(
+        "--capfd",
+        default=None,
+        help="进程结束时把样例库改动快照写入该路径（JSON）",
+    )
+
+
+def _load_round_config() -> dict[str, Any]:
+    path = os.environ.get("RERUN_ROUND_CONFIG")
+    if not path:
+        return {}
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _capture_db_snapshot(db_path: str, out_path: str) -> None:
+    """把迁移后的库结构、样例订单与提交记录导出为 JSON 快照。
+
+    这里只读，不修改库；调用发生在子进程退出阶段，所有用例结果都已定稿。
+    """
+    payload: dict[str, Any] = {"db_path": db_path}
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            payload["integrity"] = integrity
+            payload["baseline_id"] = conn.execute(
+                "SELECT value FROM baseline_meta WHERE key='baseline_id'"
+            ).fetchone()[0]
+            payload["orders_table"] = sorted(
+                name
+                for (name,) in conn.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='table' AND name='orders'"
+                )
+            )
+            columns = [
+                {"name": row[1], "type": row[2], "notnull": row[3], "default": row[4]}
+                for row in conn.execute("PRAGMA table_info(orders)")
+            ]
+            payload["orders_columns"] = columns
+            payload["indexes"] = sorted(
+                row[1]
+                for row in conn.execute("PRAGMA index_list(orders)")
+            )
+            payload["orders"] = [
+                dict(zip(("order_id", "status", "updated_at"), row))
+                for row in conn.execute(
+                    "SELECT order_id, status, updated_at FROM orders "
+                    "ORDER BY order_id"
+                )
+            ]
+            payload["migration_log"] = [
+                {"order_id": row[0], "from_status": row[1], "to_status": row[2],
+                 "committed": bool(row[3])}
+                for row in conn.execute(
+                    "SELECT order_id, from_status, to_status, committed "
+                    "FROM migration_log ORDER BY rowid"
+                )
+            ]
+        finally:
+            conn.close()
+        payload["captured"] = True
+    except Exception as exc:  # noqa: BLE001 - 快照失败只记录原因
+        payload["captured"] = False
+        payload["error"] = str(exc)
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(out_path).with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, Path(out_path))
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    capfd = session.config.getoption("--capfd")
+    if not capfd:
+        return
+    config = _load_round_config()
+    db_path = config.get("db_path")
+    if not db_path:
+        return
+    _capture_db_snapshot(db_path, capfd)
 
 
 class RerunState:

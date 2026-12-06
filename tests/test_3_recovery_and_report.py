@@ -1,6 +1,7 @@
 """场景三：服务重启后，失去进程的 running 轮次被标记为 aborted，可续跑。"""
 from __future__ import annotations
 
+from app.baselines import BaselineStore
 from app.config import DATA_DIR
 from app.runner import Runner
 from app.store import RoundStore
@@ -8,7 +9,9 @@ from app.store import RoundStore
 
 def test_orphan_running_round_is_recovered_on_startup() -> None:
     store = RoundStore(DATA_DIR)
-    rid = store.create_round("round-orphan-test")["round_id"]
+    baselines = BaselineStore(DATA_DIR)
+    baseline = baselines.ensure_active()
+    rid = store.create_round("round-orphan-test", baseline)["round_id"]
     store.save_collection(rid, ["tests/test_a_passing.py::test_ok_one"])
     meta = store.load_round(rid)
     meta["state"] = "running"

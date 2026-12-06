@@ -21,7 +21,9 @@ def _poll(client: TestClient, rid: str, predicate, timeout: float = 90.0) -> dic
 
 def test_abort_then_resume_runs_only_pending() -> None:
     with TestClient(app) as client:
-        rid = client.post("/api/rounds/start").json()["round_id"]
+        started = client.post("/api/rounds/start").json()
+        rid = started["round_id"]
+        rep_baseline = started["baseline_id"]
 
         # 先让前两条用例定稿，然后中止
         snap = _poll(
@@ -93,6 +95,13 @@ def test_abort_then_resume_runs_only_pending() -> None:
         rdir = config.DATA_DIR / "rounds" / rid
         assert (rdir / "results-1.jsonl").exists()
         assert (rdir / "results-2.jsonl").exists()
+        # 两次执行各有一份独立备库，且都来自本轮基准
+        assert (rdir / "orders-1.db").exists()
+        assert (rdir / "orders-2.db").exists()
+        assert report["baseline_id"] == rep_baseline
+        assert {p["baseline_id"] for p in report["provisions"]} == {
+            rep_baseline
+        }
 
 
 def test_resume_without_abort_is_rejected_while_running() -> None:

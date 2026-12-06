@@ -9,10 +9,8 @@ from pathlib import Path
 DATA_DIR = Path(os.getenv("RERUN_DATA_DIR", "/workspace/data"))
 # 内置回归用例目录（包含 conftest.py / pytest_rerun_plugin.py）
 REGRESSION_DIR = Path(os.getenv("RERUN_REGRESSION_DIR", "/workspace/regression"))
-# 子进程中运行 pytest 的解释器；容器内退化为当前解释器
-PYTHON_BIN = os.getenv("RERUN_PYTHON_BIN") or (
-    Path(sys.prefix) / "bin" / "python"
-)
+# 子进程中运行 pytest 的解释器；默认使用当前解释器（容器 / venv 均适用）
+PYTHON_BIN = os.getenv("RERUN_PYTHON_BIN") or sys.executable
 
 # 清理阶段等待标记的最长时间（秒），超时后该用例按失败处理
 TEARDOWN_WAIT_TIMEOUT = float(os.getenv("RERUN_TEARDOWN_WAIT_TIMEOUT", "300"))
@@ -25,3 +23,11 @@ RESULT_SHARD_GLOB = "results-*.jsonl"
 COLLECTION_FILE = "all_node_ids.json"
 TEARDOWN_WAIT_FLAG = "teardown_wait.flag"
 TEARDOWN_RELEASE_FLAG = "teardown_release.flag"
+
+# 样例订单基准
+ACTIVE_BASELINE_FILE = "active_baseline"
+BASELINE_FILE = "baseline.json"
+BASELINE_DB_FILE = "orders.db"
+# 子进程通过该环境变量拿到“本轮本次执行”的独占库配置
+ROUND_CONFIG_ENV = "RERUN_ROUND_CONFIG"
+ROUND_CONFIG_FILE = "run-{seq}.json"

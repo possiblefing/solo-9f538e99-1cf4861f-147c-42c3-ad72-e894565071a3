@@ -11,6 +11,8 @@ services:
       # 演示环境缩短清理等待上限
       RERUN_TEARDOWN_WAIT_TIMEOUT: "300"
       RERUN_KILL_GRACE: "10"
+      # 子进程使用容器内解释器（默认已是 sys.executable，显式固定更清晰）
+      RERUN_PYTHON_BIN: /usr/local/bin/python
     volumes:
       - rerun-data:/workspace/data
     restart: unless-stopped

@@ -77,7 +77,12 @@ class RoundStore:
         return self.round_dir(round_id) / config.TEARDOWN_RELEASE_FLAG
 
     # ---------- 轮次元数据 ----------
-    def create_round(self, round_id: str) -> dict[str, Any]:
+    def create_round(
+        self,
+        round_id: str,
+        baseline: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """创建轮次。``baseline`` 在**受理时**快照写入，后续更换基准不影响。"""
         with self._lock:
             rdir = self.round_dir(round_id)
             rdir.mkdir(parents=True, exist_ok=True)
@@ -91,7 +96,22 @@ class RoundStore:
                 "last_process": None,
                 "rerun_node_ids": [],
                 "abort_requested": False,
+                "baseline_id": None,
+                "baseline": None,
+                "provisions": [],
+                "provision": None,
             }
+            if baseline is not None:
+                meta["baseline_id"] = baseline["baseline_id"]
+                meta["baseline"] = {
+                    "baseline_id": baseline["baseline_id"],
+                    "created_at": baseline.get("created_at"),
+                    "name": baseline.get("name"),
+                    "order_count": baseline.get(
+                        "order_count", len(baseline.get("orders", []))
+                    ),
+                    "source": baseline.get("source"),
+                }
             atomic_write_json(self.round_file(round_id), meta)
             self._latest_file.write_text(round_id, encoding="utf-8")
             self.append_event(round_id, {"event": "round_created"})

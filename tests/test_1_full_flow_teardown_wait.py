@@ -67,6 +67,13 @@ def test_full_round_with_teardown_wait_and_release() -> None:
             "skipped": 1,
             "pending": 0,
         }
+        # 报告显示实际使用的基准号，且真实改表+提交订单更新
+        assert report["baseline_id"] == started["baseline_id"]
+        assert report["db_snapshot"]["captured"] is True
+        assert report["db_snapshot"]["baseline_id"] == report["baseline_id"]
+        assert report["db_snapshot"]["orders_columns"]
+        assert report["db_snapshot"]["migration_log"]
+        assert report["db_snapshot"]["integrity"] == "ok"
         assert report["cumulative_process_count"] == 1
         assert report["rerun_node_ids"] == []
 
