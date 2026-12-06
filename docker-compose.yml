@@ -1,0 +1,24 @@
+services:
+  rerun-api:
+    build: .
+    image: pytest-rerun-api:latest
+    container_name: pytest-rerun-api
+    ports:
+      - "8000:8000"
+    environment:
+      RERUN_DATA_DIR: /workspace/data
+      RERUN_REGRESSION_DIR: /workspace/regression
+      # 演示环境缩短清理等待上限
+      RERUN_TEARDOWN_WAIT_TIMEOUT: "300"
+      RERUN_KILL_GRACE: "10"
+    volumes:
+      - rerun-data:/workspace/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  rerun-data:
